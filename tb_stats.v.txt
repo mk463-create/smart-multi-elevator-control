@@ -1,0 +1,66 @@
+`timescale 1ns/1ps
+// Self-checking testbench for the wait-time statistics block (CLKS_PER_MS = 4).
+module tb_stats;
+    reg clk = 0;
+    always #5 clk = ~clk;
+    reg rst = 1, clear = 0;
+    reg [15:0] hp = 0, hc = 0;
+    wire [31:0] served, total, mx;
+
+    stats #(.CLKS_PER_MS(4)) dut (.clk(clk), .rst(rst), .clear(clear),
+        .hall_pending(hp), .hall_cleared(hc), .served(served), .total_wait(total), .max_wait(mx));
+
+    integer errors = 0;
+    task check(input ok, input [8*48-1:0] msg);
+        begin
+            if (!ok) begin errors = errors + 1; $display("FAIL: %0s", msg); end
+            else $display("PASS: %0s", msg);
+        end
+    endtask
+
+    // serve a bit: one-cycle clear pulse while pending is still high, then pending drops
+    task serve(input [15:0] bits);
+        begin
+            @(posedge clk); #1 hc = bits;
+            @(posedge clk); #1 hc = 16'd0; hp = hp & ~bits;
+        end
+    endtask
+
+    initial begin
+        repeat (3) @(posedge clk);
+        #1 rst = 0;
+
+        // single call waits 40 cycles = 10 ms
+        @(posedge clk); #1 hp[3] = 1;
+        repeat (40) @(posedge clk);
+        serve(16'h0008);
+        repeat (25) @(posedge clk);   // allow the stats pipeline to drain
+        check(served == 1, "served = 1");
+        check(total >= 9 && total <= 11, "total wait about 10 ms");
+        check(mx == total, "max wait = that wait");
+
+        // two calls served in the same cycle (5 ms each)
+        @(posedge clk); #1 hp[5] = 1; hp[9] = 1;
+        repeat (20) @(posedge clk);
+        serve(16'h0220);
+        repeat (25) @(posedge clk);   // allow the stats pipeline to drain
+        check(served == 3, "served = 3 after double serve");
+        check(total >= 18 && total <= 22, "total wait about 20 ms");
+        check(mx >= 9 && mx <= 11, "max wait still about 10 ms");
+
+        // a clear pulse on a bit that was not pending is not counted
+        serve(16'h4000);
+        repeat (25) @(posedge clk);   // allow the stats pipeline to drain
+        check(served == 3, "clear on non-pending bit ignored");
+
+        // stats clear
+        @(posedge clk); #1 clear = 1;
+        @(posedge clk); #1 clear = 0;
+        repeat (2) @(posedge clk);
+        check(served == 0 && total == 0 && mx == 0, "stats clear zeroes everything");
+
+        if (errors == 0) $display("TB_STATS: ALL PASSED");
+        else             $display("TB_STATS: %0d FAILED", errors);
+        $finish;
+    end
+endmodule
