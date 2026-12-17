@@ -1,0 +1,28 @@
+# Vivado generated files
+.Xil/
+.cache/
+.runs/
+.sim/
+.hw/
+.ip_user_files/
+.gen/
+*.jou
+*.log
+*.str
+*.wdb
+*.pb
+*.dcp
+*.bit
+*.ltx
+*.mcs
+*.prm
+*.xml
+*.html
+*.rpt
+
+# Editor / OS files
+.DS_Store
+Thumbs.db
+.vscode/
+*.swp
+*~
